@@ -36,8 +36,10 @@ dependencies:
   cupertino_icons: ^1.0.8
   supabase_flutter: ^2.18.3
   uuid: ^4.6.0
-  share_plus: ^13.3.1
   cross_file: ^0.3.5+5
+  pdf: ^3.13.1
+  printing: ^5.15.1
+  file_saver: ^0.7.0
 
 dev_dependencies:
   flutter_test:
@@ -63,6 +65,9 @@ flutter:
   uses-material-design: true
   assets:
     - config/supabase.json
+    - assets/bills/
+    - assets/fonts/
+    - assets/branding/dad-intro.jpg
 
   # To add assets to your application, add an assets section, like this:
   # assets:
@@ -101,4 +106,3 @@ flutter:
     - family: Manrope
       fonts:
         - asset: assets/fonts/manrope.ttf
-

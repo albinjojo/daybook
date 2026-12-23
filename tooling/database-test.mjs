@@ -12,6 +12,8 @@ try {
   await db.exec('create role anon; create role authenticated; create role service_role bypassrls;');
   await db.exec(await sql('../supabase/migrations/202610230001_daybook.sql'));
   await db.exec(await sql('../supabase/migrations/202610230002_entry_deletion.sql'));
+  await db.exec(await sql('../supabase/migrations/202611020001_account_overview.sql'));
+  await db.exec(await sql('../supabase/migrations/202611020002_all_entries.sql'));
   await db.exec('set role anon');
   await fail('select * from public.accounts');
   await fail("select public.daybook_history(gen_random_uuid(),'2026-10-01','2026-11-01')");
@@ -29,6 +31,41 @@ try {
   await add(two,a,'spent',2000,'2026-10-31','Fuel 100%');
   await add('55555555-5555-4555-8555-555555555555',a,'spent',3000,'2026-11-01');
   await add('66666666-6666-4666-8666-666666666666',b,'spent',9999,'2026-10-10');
+  const overview = async (start=null,end=null,ids=null) => (await db.query(
+    'select public.daybook_overview($1,$2,$3::uuid[]) as data',[start,end,ids])).rows[0].data;
+  ok((await overview()).received_paise==='10001' && (await overview()).spent_paise==='14999','Overview includes all accounts and all dates');
+  ok((await overview('2026-10-01','2026-11-01',[a])).spent_paise==='2000','Overview date and account filters compose');
+  ok((await overview(null,null,[])).balance_paise==='0','Empty account selection gives zero');
+  await fail("select public.daybook_overview('2026-11-01','2026-10-01',null)");
+  await fail("select public.daybook_overview(null,'2026-10-01',null)");
+  const order = JSON.stringify([{id:b,version:1},{id:a,version:1}]);
+  await db.query('select public.daybook_reorder_accounts($1::jsonb)',[order]);
+  ok((await db.query('select id from public.accounts order by sort_position')).rows[0].id===b,'Last account moves to first');
+  await fail('select public.daybook_reorder_accounts($1::jsonb)',[order]);
+  await fail('select public.daybook_reorder_accounts($1::jsonb)',[JSON.stringify([{id:a,version:2},{id:a,version:2}])]);
+  await fail('select public.daybook_reorder_accounts($1::jsonb)',[JSON.stringify([{id:a,version:2}])]);
+  ok((await db.query('select id from public.accounts order by sort_position')).rows[0].id===b,'Invalid reorder leaves saved order unchanged');
+
+  const allHistory=async(type=null,search='',sort='newest',limit=50,offset=0,ids=null)=>(await db.query(
+    "select public.daybook_all_history('2026-10-01','2026-11-01',$1::uuid[],$2,$3,$4,$5,$6) as data",[ids,type,search,sort,limit,offset])).rows[0].data;
+  let combined=await allHistory();
+  ok(combined.count===3 && combined.received_paise==='10001' && combined.spent_paise==='11999','Combined month totals include every active vehicle');
+  combined=await allHistory('spent','','highest',1);
+  ok(combined.count===2 && combined.entries.length===1 && combined.entries[0].account_name==='Office' && combined.spent_paise==='11999','Global amount sort and pagination preserve full totals');
+  ok(combined.vehicles.find(v=>v.id===a).received_paise==='10001','Vehicle breakdown includes both types even on expense page');
+  ok((await allHistory('spent','','highest',1,1)).entries[0].id===two,'Second page follows global order');
+  ok((await allHistory(null,'Office')).count===1,'Search matches vehicle names');
+  ok((await allHistory(null,'Ramesh')).count===1,'Combined search matches hidden details');
+  ok((await allHistory(null,'%')).count===1,'Combined search treats wildcard literally');
+  ok((await allHistory(null,'','lowest')).entries[0].id===two,'Lowest amount first');
+  ok((await allHistory(null,'','oldest')).entries[0].id===one,'Oldest date first');
+  ok((await allHistory(null,'','vehicle')).entries[0].account_id===a,'Vehicle name sorting');
+  ok((await allHistory(null,'','newest',50,0,[b])).count===1,'Combined account selection filters entries');
+  ok((await allHistory(null,'','newest',50,0,[])).count===0,'Combined empty selection remains empty');
+  await fail("select public.daybook_all_history(null,null,null,null,'','bad')");
+  await fail("select public.daybook_all_history(null,null,null,'bad')");
+  await fail("select public.daybook_all_history(null,null,null,null,'','newest',101)");
+
   const history=async(type=null,search='',limit=50,offset=0) => (await db.query(
     "select public.daybook_history($1,'2026-10-01','2026-11-01',$2,$3,$4,$5) as data",[a,type,search,limit,offset])).rows[0].data;
   let result=await history(null,'',1);
@@ -53,6 +90,8 @@ try {
     const deleted = await db.query('update public.transactions set is_deleted=true where id=$1 and version=1 returning version',[two]);
   ok(deleted.rows[0].version===2,'Delete increments version');
   ok((await history()).count===1 && (await history()).spent_paise==='0','Deleted entry excluded from history and totals');
+  ok((await allHistory('spent')).count===1,'Combined history excludes deleted entries');
+  ok((await overview(null,null,[a])).spent_paise==='3000','Overview excludes deleted entries');
   ok((await history(null,'Fuel')).count===0,'Deleted entry excluded from search');
   ok((await db.query('select id from public.transactions where id=$1',[two])).rows.length===1,'Delete retains recoverable record');
   ok((await db.query('update public.transactions set is_deleted=false where id=$1 and version=1 returning id',[two])).rows.length===0,'Stale undo rejected');
@@ -61,6 +100,8 @@ try {
   await db.query('update public.accounts set is_archived=true where id=$1',[a]);
   await fail("insert into public.transactions(account_id,type,amount_paise,name) values ($1,'spent',1,'Archived')",[a]);
   ok((await history()).count===2,'Archived history stays available');
+  ok((await allHistory()).count===1,'Combined history excludes archived vehicles');
+  ok((await overview()).received_paise==='0' && (await overview()).spent_paise==='9999','Overview excludes archived accounts');
   await db.exec('reset role');
   await db.exec(await sql('../supabase/manual/disable_public_demo.sql'));
   await db.exec('set role anon');

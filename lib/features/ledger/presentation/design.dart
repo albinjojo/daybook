@@ -171,7 +171,7 @@ class PageFrame extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     IconButton.outlined(
-                      onPressed: () => Navigator.pop(context),
+                      onPressed: () => Navigator.maybePop(context),
                       tooltip: 'Go back',
                       icon: const Icon(Icons.chevron_left),
                       style: IconButton.styleFrom(
@@ -217,103 +217,6 @@ class Problem extends StatelessWidget {
         OutlinedButton(onPressed: retry, child: const Text('Try again')),
       ],
     ),
-  );
-}
-
-class MonthFilter extends StatelessWidget {
-  const MonthFilter({super.key, required this.value, required this.onChanged});
-  final DateTime value;
-  final ValueChanged<DateTime> onChanged;
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 18),
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        const Expanded(
-          child: Text('Showing', style: TextStyle(color: muted, fontSize: 13)),
-        ),
-        OutlinedButton(
-          onPressed: () async {
-            final next = await showModalBottomSheet<DateTime>(
-              context: context,
-              isScrollControlled: true,
-              builder: (_) => MonthSheet(value),
-            );
-            if (next != null) onChanged(next);
-          },
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size(0, 45),
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            backgroundColor: Colors.white,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(period(value), style: const TextStyle(fontSize: 13)),
-              const SizedBox(width: 16),
-              const Icon(Icons.keyboard_arrow_down, size: 18),
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
-class MonthSheet extends StatefulWidget {
-  const MonthSheet(this.value, {super.key});
-  final DateTime value;
-  @override
-  State<MonthSheet> createState() => _MonthSheetState();
-}
-
-class _MonthSheetState extends State<MonthSheet> {
-  late int year = widget.value.year;
-  @override
-  Widget build(BuildContext context) => SheetLayout(
-    children: [
-      const Eyebrow('Choose a month'),
-      Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          IconButton(
-            onPressed: year > 1 ? () => setState(() => year--) : null,
-            tooltip: 'Previous year',
-            icon: const Icon(Icons.chevron_left),
-          ),
-          Text('$year', style: heading(27)),
-          IconButton(
-            onPressed: year < 9998 ? () => setState(() => year++) : null,
-            tooltip: 'Next year',
-            icon: const Icon(Icons.chevron_right),
-          ),
-        ],
-      ),
-      const SizedBox(height: 18),
-      GridView.count(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        crossAxisCount: 3,
-        childAspectRatio: 1.7,
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
-        children: List.generate(
-          12,
-          (i) => OutlinedButton(
-            style: OutlinedButton.styleFrom(
-              padding: EdgeInsets.zero,
-              backgroundColor:
-                  year == widget.value.year && i + 1 == widget.value.month
-                  ? receivedBg
-                  : Colors.white,
-            ),
-            onPressed: () => Navigator.pop(context, DateTime(year, i + 1)),
-            child: Text(months[i].substring(0, 3)),
-          ),
-        ),
-      ),
-    ],
   );
 }
 

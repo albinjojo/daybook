@@ -13,6 +13,7 @@ Future<LedgerEntry?> showEntryEditor(
   LedgerEntry? entry,
 }) => showModalBottomSheet<LedgerEntry>(
   context: context,
+  backgroundColor: type == EntryType.spent ? spentBg : receivedBg,
   isScrollControlled: true,
   isDismissible: false,
   enableDrag: false,
@@ -134,7 +135,7 @@ class _EntryEditorState extends State<EntryEditor> {
             : widget.type == EntryType.received
             ? 'Note money received'
             : 'Note money spent',
-        style: heading(27),
+        style: heading(27, color: widget.type == EntryType.spent ? red : green),
       ),
       const SizedBox(height: 10),
       const Text(
@@ -154,7 +155,10 @@ class _EntryEditorState extends State<EntryEditor> {
               TextFormField(
                 key: const Key('entry-amount'),
                 controller: amount,
-                style: heading(34),
+                style: heading(
+                  34,
+                  color: widget.type == EntryType.spent ? red : green,
+                ),
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
@@ -286,6 +290,10 @@ class _EntryEditorState extends State<EntryEditor> {
                 ),
               const SizedBox(height: 14),
               FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: widget.type == EntryType.spent ? red : green,
+                  foregroundColor: Colors.white,
+                ),
                 onPressed: busy ? null : save,
                 child: Text(
                   busy
@@ -311,6 +319,7 @@ Future<EntryAction?> showEntryDetails(
   LedgerEntry entry,
 ) => showModalBottomSheet<EntryAction>(
   context: context,
+  backgroundColor: entry.draft.type == EntryType.spent ? spentBg : receivedBg,
   isScrollControlled: true,
   builder: (_) => SheetLayout(
     children: [
@@ -336,6 +345,10 @@ Future<EntryAction?> showEntryDetails(
       ...entry.draft.details.map((d) => _DetailRow(d.label, d.value)),
       const SizedBox(height: 24),
       FilledButton(
+        style: FilledButton.styleFrom(
+          backgroundColor: entry.draft.type == EntryType.spent ? red : green,
+          foregroundColor: Colors.white,
+        ),
         onPressed: () => Navigator.pop(context, EntryAction.edit),
         child: const Text('Edit entry'),
       ),

@@ -1,6 +1,18 @@
 import 'ledger_models.dart';
 
 abstract interface class LedgerRepository {
+  Future<AllHistoryPage> allHistory(
+    OverviewFilter filter, {
+    EntryType? type,
+    String search = '',
+    EntrySort sort = EntrySort.newest,
+    int limit = 50,
+    int offset = 0,
+  });
+
+  Future<LedgerTotals> overview(OverviewFilter filter);
+  Future<void> reorderAccounts(List<LedgerAccount> accounts);
+
   Future<List<LedgerAccount>> listAccounts({bool includeArchived = false});
 
   /// Caller generates one UUID per save attempt and retains it for retries.

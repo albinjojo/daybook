@@ -44,11 +44,59 @@ final class SupabaseLedgerRepository implements LedgerRepository {
   }
 
   @override
+  Future<AllHistoryPage> allHistory(
+    OverviewFilter filter, {
+    EntryType? type,
+    String search = '',
+    EntrySort sort = EntrySort.newest,
+    int limit = 50,
+    int offset = 0,
+  }) => _request(() async {
+    final data = await _client.rpc(
+      'daybook_all_history',
+      params: {
+        ...filter.toParams(),
+        'p_type': type?.name,
+        'p_search': search.trim(),
+        'p_sort': sort.name,
+        'p_limit': limit,
+        'p_offset': offset,
+      },
+    );
+    return AllHistoryPage.fromJson(Map<String, dynamic>.from(data as Map));
+  });
+
+  @override
+  Future<LedgerTotals> overview(OverviewFilter filter) => _request(() async {
+    final data = await _client.rpc(
+      'daybook_overview',
+      params: filter.toParams(),
+    );
+    return LedgerTotals.fromJson(Map<String, dynamic>.from(data as Map));
+  });
+
+  @override
+  Future<void> reorderAccounts(List<LedgerAccount> accounts) =>
+      _request(() async {
+        await _client.rpc(
+          'daybook_reorder_accounts',
+          params: {
+            'p_accounts': accounts
+                .map((a) => {'id': a.id, 'version': a.version})
+                .toList(),
+          },
+        );
+      });
+
+  @override
   Future<List<LedgerAccount>> listAccounts({bool includeArchived = false}) =>
       _request(() async {
         var query = _client.from('accounts').select();
         if (!includeArchived) query = query.eq('is_archived', false);
-        final rows = await query.order('name').order('id');
+        final rows = await query
+            .order('sort_position', ascending: true)
+            .order('created_at', ascending: true)
+            .order('id', ascending: true);
         return rows.map(LedgerAccount.fromJson).toList();
       });
 

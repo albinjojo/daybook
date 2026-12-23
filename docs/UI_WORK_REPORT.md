@@ -20,7 +20,7 @@ The normal app connects through the existing Supabase repository and JSON config
 - Optional ordered custom label/value fields with add/remove, including duplicate labels.
 - Successful saves refresh totals; failed saves retain input and show a retryable error.
 - One UUID per create form, retained across retries; version checks for edits.
-- CSV export of all filtered pages through the platform share/download interface.
+- Entry cards show amount first, reason second, and date last. Custom details appear only in the details sheet.
 - Loading, empty, connection and database-setup states; pull to refresh.
 
 ## Architecture
@@ -121,3 +121,20 @@ Live Flutter verification passed: deleted the existing DUMMY fuel expense, obser
 ## Final app readability — 23 October 2026
 
 Entry cards now use 18px bold names, 19px bold amounts, readable dates, clear borders and spacing. Dashboard links use prominent 14px bold labels beneath each total. All cards remain tappable. Removed the sample-mode entry point and banner; archived the known test account and soft-deleted its two dummy entries. Validation: 19 Flutter tests, including narrow-phone entry navigation.
+
+## Simplified entry list — 23 October 2026
+
+Removed the CSV button, export implementation and unused sharing dependency. Entry cards use a 24px bold amount, 18px reason and 12px date. Custom fields are shown only when an entry is opened. Verified on a narrow phone: amount precedes the reason, custom details are absent from the list and still available in the details sheet. All 19 tests pass; analyzer reports no issues.
+
+## Account overview — 2 November 2026
+
+The home screen now includes combined received, spent and balance totals. All time is the default; this month, last month, inclusive custom dates and account selection are supported. Reset restores all time/all accounts. Reorder opens a drag list with a move-to-top shortcut, Done saves atomically to Supabase, and Cancel discards changes. Filter state stays intact when scrolling or opening a vehicle. New accounts append to the saved order.
+
+Validation: 23 Flutter tests and 43 PostgreSQL checks passed, analyzer clean. Live Supabase verified exact totals against an independent sum and successfully executed the reorder RPC inside a rolled-back transaction. Mobile preview checked against the real ledger; no business entries were changed.
+
+## Combined entry details — 2 November 2026
+
+All three home totals now open the combined entry screen with the selected dates and accounts. Money received and Money spent filter the list by type; Balance shows both. The date selector includes this month, last month, all time and custom dates. Search matches reason, vehicle, amount and custom details. Sorting supports newest, oldest, highest/lowest amount and vehicle name, across all pages. Each entry shows amount, reason, vehicle and date; tapping opens the existing details/edit/delete flow. Expand Totals by vehicle for received, spent and balance, with its own sorting menu.
+
+Validation: 26 Flutter tests pass, analyzer clean, and 60 isolated PostgreSQL checks pass. Real ledger entries were not modified. The hosted daybook_all_history migration is deployed. Read-only live verification confirmed combined totals match the existing overview across 46 entries and seven active accounts. Web and split-per-ABI release APK builds passed.
+Live browser check: tapping Money spent opened 34 expenses with vehicle names; Highest amount moved the 15,000-rupee entry to the top. Existing business entries were not edited.

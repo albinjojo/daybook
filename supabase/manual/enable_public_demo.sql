@@ -21,4 +21,26 @@ grant execute on function public.daybook_valid_details(jsonb),
   public.daybook_filtered_transactions(uuid,date,date,text,text),
   public.daybook_history(uuid,date,date,text,text,integer,integer) to anon;
 notify pgrst, 'reload schema';
+grant update(sort_position) on public.accounts to anon;
+grant execute on function public.daybook_overview(date,date,uuid[]), public.daybook_reorder_accounts(jsonb) to anon;
+grant execute on function public.daybook_all_history(date,date,uuid[],text,text,text,integer,integer) to anon;
+do $$ begin
+ if to_regclass('public.bills') is not null then
+   grant select,insert,update on public.bills to anon;
+   grant usage on sequence public.daybook_bill_numbers to anon;
+   grant execute on function public.daybook_save_bill(uuid,jsonb,integer,boolean,uuid),public.daybook_list_bills(text,text,date,date,integer) to anon;
+   drop policy if exists bills_read on public.bills;
+   drop policy if exists bills_insert on public.bills;
+   drop policy if exists bills_update on public.bills;
+   create policy bills_read on public.bills for select to anon using(true);
+   create policy bills_insert on public.bills for insert to anon with check(true);
+   create policy bills_update on public.bills for update to anon using(not finalized) with check(true);
+ end if;
+end $$;
+do $$ begin
+ if to_regclass('public.bill_deletions') is not null then
+ grant select,insert on public.bill_deletions to anon;
+ grant execute on function public.daybook_delete_bill(uuid,integer) to anon;
+ end if;
+end $$;
 commit;

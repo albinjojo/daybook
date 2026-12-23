@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../domain/ledger_models.dart';
 import '../domain/ledger_repository.dart';
 import 'design.dart';
+import 'vehicle_period.dart';
 import 'entry_sheets.dart';
 import 'history_screen.dart';
 
@@ -19,7 +20,7 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  DateTime month = DateTime.now();
+  VehiclePeriod selection = VehiclePeriod.month(DateTime.now());
   HistoryPage? summary;
   Object? error;
   int request = 0;
@@ -36,12 +37,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       summary = null;
     });
     try {
-      final result = await widget.repository.history(
-        HistoryFilter.month(
-          accountId: widget.account.id,
-          year: month.year,
-          month: month.month,
-        ),
+      final result = await selection.load(
+        widget.repository,
+        widget.account.id,
         limit: 1,
       );
       if (mounted && token == request) setState(() => summary = result);
@@ -57,9 +55,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
         builder: (_) => HistoryScreen(
           repository: widget.repository,
           account: widget.account,
-          month: month,
+          selection: selection,
           type: type,
-          onMonthChanged: (value) => month = value,
+          onPeriodChanged: (value) => selection = value,
         ),
       ),
     );
@@ -74,7 +72,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       type,
     );
     if (result != null && mounted) {
-      month = DateTime.parse(result.draft.date);
+      selection = selection.afterSave(result.draft.date);
       load();
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Entry saved')));
@@ -98,10 +96,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
             'A clear picture of what came in and what went out.',
             style: TextStyle(color: muted, fontSize: 12, height: 1.5),
           ),
-          MonthFilter(
-            value: month,
+          VehiclePeriodFilter(
+            value: selection,
             onChanged: (m) {
-              month = m;
+              selection = m;
               load();
             },
           ),

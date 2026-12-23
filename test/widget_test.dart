@@ -24,8 +24,74 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets(
+    'vehicle full year and all time carry through totals and history',
+    (tester) async {
+      final repo = PreviewLedgerRepository();
+      final year = DateTime.now().year - 1;
+      for (final (id, vehicle, date) in [
+        ('jan', 'Innova', '$year-01-01'),
+        ('dec', 'Innova', '$year-12-31'),
+        ('older', 'Innova', '${year - 1}-12-31'),
+        ('other', 'Etios', '$year-01-01'),
+      ]) {
+        await repo.createEntry(
+          id: id,
+          accountId: vehicle,
+          draft: EntryDraft(
+            type: EntryType.spent,
+            amount: Money.fromPaise(10000),
+            name: 'Trip $id',
+            date: date,
+            details: const [],
+          ),
+        );
+      }
+      await start(tester, width: 350, repository: repo);
+      await tester.scrollUntilVisible(
+        find.text('Innova'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      Future<void> tap(Finder target) async {
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(find.text('Innova'));
+      await tap(find.text(period(DateTime.now())));
+      await tap(find.text('Custom year'));
+      expect(find.byType(YearPicker), findsOneWidget);
+      await tap(find.text('$year'));
+      expect(find.text('₹200'), findsOneWidget);
+      await tap(find.text('View expenses'));
+      expect(find.text('Full year · $year'), findsNWidgets(2));
+      expect(find.text('Trip dec'), findsOneWidget);
+      expect(find.text('Trip jan'), findsOneWidget);
+      expect(find.text('Trip other'), findsNothing);
+      await tap(find.text('Full year · $year').first);
+      await tap(find.text('All time'));
+      expect(find.text('₹9,850'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Trip older');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      expect(find.text('Trip older'), findsWidgets);
+      expect(find.text('₹100'), findsOneWidget);
+      await tap(find.byTooltip('Go back'));
+      expect(find.text('All time'), findsOneWidget);
+      expect(find.text('₹9,850'), findsOneWidget);
+      await tap(find.text('All time'));
+      await tap(find.text('Jan'));
+      expect(find.text('January ${year + 1}'), findsOneWidget);
+    },
+  );
   testWidgets('whole total cards open the matching entry list', (tester) async {
     await start(tester);
+    await tester.scrollUntilVisible(
+      find.text('Innova'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Innova'));
     await tester.pumpAndSettle();
     for (final title in ['Money received', 'Money spent', 'Balance']) {
@@ -45,7 +111,7 @@ void main() {
           find.byType(HistoryScreen),
         );
         expect(history.account.name, 'Innova');
-        expect(history.month.month, DateTime.now().month);
+        expect(history.selection.month, DateTime.now().month);
         expect(
           history.type,
           title == 'Money received'
@@ -70,6 +136,11 @@ void main() {
   });
   testWidgets('entry cards remain readable on a narrow phone', (tester) async {
     await start(tester, width: 320);
+    await tester.scrollUntilVisible(
+      find.text('Innova'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Innova'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('View expenses'));
@@ -80,6 +151,18 @@ void main() {
       120,
       scrollable: find.byType(Scrollable).first,
     );
+    expect(find.text('Export CSV'), findsNothing);
+    expect(find.textContaining('Indian Oil'), findsNothing);
+    final amount = find.text('− ₹3,200');
+    final reason = find.text('Diesel');
+    expect(
+      tester.getTopLeft(amount).dy,
+      lessThan(tester.getTopLeft(reason).dy),
+    );
+    expect(
+      tester.widget<Text>(amount).style!.fontSize,
+      greaterThan(tester.widget<Text>(reason).style!.fontSize!),
+    );
     await tester.tap(find.text('Diesel'));
     await tester.pumpAndSettle();
     expect(find.text('Indian Oil, Adyar'), findsOneWidget);
@@ -88,6 +171,11 @@ void main() {
   testWidgets('delete confirmation, updated total and Undo', (tester) async {
     final repo = PreviewLedgerRepository();
     await start(tester, repository: repo);
+    await tester.scrollUntilVisible(
+      find.text('Innova'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Innova'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('View expenses'));
@@ -120,6 +208,11 @@ void main() {
     tester,
   ) async {
     await start(tester);
+    await tester.scrollUntilVisible(
+      find.text('Innova'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Innova'));
     await tester.pumpAndSettle();
     expect(find.text('₹56,500'), findsOneWidget);
@@ -150,7 +243,14 @@ void main() {
   ) async {
     final repo = PreviewLedgerRepository();
     await start(tester, width: 320, repository: repo);
+    await tester.scrollUntilVisible(
+      find.text('Add account'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Add account'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Add account'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField), 'Personal');
@@ -166,6 +266,11 @@ void main() {
   ) async {
     final repo = _FailingRepository();
     await start(tester, repository: repo);
+    await tester.scrollUntilVisible(
+      find.text('Innova'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Innova'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(
@@ -193,6 +298,11 @@ void main() {
   ) async {
     final repo = PreviewLedgerRepository();
     await start(tester, repository: repo);
+    await tester.scrollUntilVisible(
+      find.text('Kia Carens'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Kia Carens'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
@@ -221,23 +331,7 @@ void main() {
     expect(find.text('₹250.75'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-  test('CSV preserves custom details and neutralises spreadsheet formulas', () {
-    final e = LedgerEntry(
-      id: '1',
-      accountId: 'a',
-      version: 1,
-      draft: EntryDraft(
-        type: EntryType.spent,
-        amount: Money.parse('50.25'),
-        name: '=SUM(A1)',
-        date: '2026-10-23',
-        details: [CustomDetail(label: 'Note', value: 'line one\nline two')],
-      ),
-    );
-    final csv = buildCsv('Office', [e]);
-    expect(csv, contains("'=SUM(A1)"));
-    expect(csv, contains('50.25'));
-    expect(csv, contains('line one'));
+  test('formats large aggregate amounts exactly', () {
     expect(
       money(BigInt.parse('1234567890123456789')),
       '₹12,34,56,78,90,12,34,567.89',

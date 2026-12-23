@@ -5,10 +5,18 @@ import '../domain/ledger_repository.dart';
 import 'design.dart';
 import 'entry_sheets.dart';
 import 'dashboard_screen.dart';
+import 'account_overview.dart';
+import '../../bills/bill_repository.dart';
+import '../../bills/bill_screens.dart';
 
 class AccountsScreen extends StatefulWidget {
-  const AccountsScreen({super.key, required this.repository});
+  const AccountsScreen({
+    super.key,
+    required this.repository,
+    this.billRepository,
+  });
   final LedgerRepository repository;
+  final BillRepository? billRepository;
   @override
   State<AccountsScreen> createState() => _AccountsScreenState();
 }
@@ -17,6 +25,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
   List<LedgerAccount>? accounts;
   Object? error;
   int request = 0;
+  int revision = 0;
   @override
   void initState() {
     super.initState();
@@ -28,7 +37,12 @@ class _AccountsScreenState extends State<AccountsScreen> {
     setState(() => error = null);
     try {
       final result = await widget.repository.listAccounts();
-      if (mounted && token == request) setState(() => accounts = result);
+      if (mounted && token == request) {
+        setState(() {
+          accounts = result;
+          revision++;
+        });
+      }
     } catch (e) {
       if (mounted && token == request) setState(() => error = e);
     }
@@ -43,6 +57,73 @@ class _AccountsScreenState extends State<AccountsScreen> {
       ),
     );
     if (mounted) load();
+  }
+
+  bool changingAccount = false;
+  Future<void> confirmRemove(LedgerAccount account) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(
+          account.icon == 'vehicle'
+              ? 'Delete this vehicle?'
+              : 'Delete this account?',
+        ),
+        content: Text(
+          'Remove “${account.name}” from the list and totals? Its entries will be kept in the archive.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            style: TextButton.styleFrom(foregroundColor: red),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) await setArchived(account, true);
+  }
+
+  Future<void> setArchived(LedgerAccount account, bool archived) async {
+    if (changingAccount || !mounted) return;
+    setState(() => changingAccount = true);
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    try {
+      final updated = await widget.repository.updateAccount(
+        account,
+        name: account.name,
+        icon: account.icon,
+        archived: archived,
+      );
+      if (!mounted) return;
+      await load();
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            archived ? '${account.name} removed' : '${account.name} restored',
+          ),
+          duration: const Duration(seconds: 10),
+          action: archived
+              ? SnackBarAction(
+                  label: 'Undo',
+                  onPressed: () => setArchived(updated, false),
+                )
+              : null,
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(failureMessage(e))));
+      }
+    } finally {
+      if (mounted) setState(() => changingAccount = false);
+    }
   }
 
   Future<void> add() async {
@@ -69,20 +150,43 @@ class _AccountsScreenState extends State<AccountsScreen> {
         padding: const EdgeInsets.fromLTRB(24, 30, 24, 28),
         children: [
           const Brand(full: true),
-          const SizedBox(height: 51),
-          const Eyebrow('Your everyday money book'),
-          const SizedBox(height: 12),
+          const SizedBox(height: 24),
           Text('My accounts', style: heading(37)),
           const SizedBox(height: 10),
           const Text(
             'A separate book for everything.',
             style: TextStyle(color: muted),
           ),
-          const SizedBox(height: 31),
+          const SizedBox(height: 24),
+          if (accounts != null)
+            AccountOverview(
+              repository: widget.repository,
+              accounts: accounts!,
+              revision: revision,
+            ),
+          if (widget.billRepository != null)
+            BillActions(repository: widget.billRepository!),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Eyebrow('Your accounts'),
+              const Expanded(child: Eyebrow('Your accounts')),
+              if (accounts != null && accounts!.length > 1)
+                TextButton.icon(
+                  onPressed: () async {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute<bool>(
+                        builder: (_) => ReorderAccountsScreen(
+                          repository: widget.repository,
+                          accounts: accounts!,
+                        ),
+                      ),
+                    );
+                    if (mounted) load();
+                  },
+                  icon: const Icon(Icons.swap_vert, size: 18),
+                  label: const Text('Reorder'),
+                ),
               Text(
                 accounts?.length.toString().padLeft(2, '0') ?? '—',
                 style: const TextStyle(color: muted, fontSize: 11),
@@ -116,11 +220,11 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   ),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(10),
-                    onTap: () => open(a),
+                    onTap: changingAccount ? null : () => open(a),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 18,
-                        vertical: 18,
+                        vertical: 12,
                       ),
                       child: Row(
                         children: [
@@ -144,6 +248,17 @@ class _AccountsScreenState extends State<AccountsScreen> {
                             child: Text(
                               a.name,
                               style: const TextStyle(fontSize: 17),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Delete ${a.name}',
+                            onPressed: changingAccount
+                                ? null
+                                : () => confirmRemove(a),
+                            icon: const Icon(
+                              Icons.delete_outline,
+                              color: red,
+                              size: 21,
                             ),
                           ),
                           const Icon(

@@ -73,6 +73,159 @@ class PreviewLedgerRepository implements LedgerRepository {
   final accounts = <LedgerAccount>[];
   final entries = <LedgerEntry>[];
   @override
+  Future<AllHistoryPage> allHistory(
+    OverviewFilter filter, {
+    EntryType? type,
+    String search = '',
+    EntrySort sort = EntrySort.newest,
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    final active = accounts
+        .where(
+          (a) =>
+              !a.isArchived &&
+              (filter.accountIds == null || filter.accountIds!.contains(a.id)),
+        )
+        .toList();
+    final names = {for (final a in active) a.id: a.name};
+    final matching = entries
+        .where(
+          (e) =>
+              names.containsKey(e.accountId) &&
+              !deletedIds.contains(e.id) &&
+              (filter.startDate == null ||
+                  (e.draft.date.compareTo(filter.startDate!) >= 0 &&
+                      e.draft.date.compareTo(filter.endDate!) < 0)) &&
+              [
+                names[e.accountId]!,
+                e.draft.name,
+                e.draft.amount.rupees,
+                ...e.draft.details.expand((d) => [d.label, d.value]),
+              ].join(' ').toLowerCase().contains(search.trim().toLowerCase()),
+        )
+        .toList();
+    Map<String, dynamic> sums(List<LedgerEntry> rows) {
+      BigInt total(EntryType t) => rows
+          .where((e) => e.draft.type == t)
+          .fold(BigInt.zero, (v, e) => v + BigInt.from(e.draft.amount.paise));
+      final r = total(EntryType.received), s = total(EntryType.spent);
+      return {
+        'received_paise': '$r',
+        'spent_paise': '$s',
+        'balance_paise': '${r - s}',
+      };
+    }
+
+    final listed =
+        matching.where((e) => type == null || e.draft.type == type).toList()
+          ..sort((a, b) {
+            final result = switch (sort) {
+              EntrySort.oldest => a.draft.date.compareTo(b.draft.date),
+              EntrySort.highest => b.draft.amount.paise.compareTo(
+                a.draft.amount.paise,
+              ),
+              EntrySort.lowest => a.draft.amount.paise.compareTo(
+                b.draft.amount.paise,
+              ),
+              EntrySort.vehicle => names[a.accountId]!.toLowerCase().compareTo(
+                names[b.accountId]!.toLowerCase(),
+              ),
+              EntrySort.newest => b.draft.date.compareTo(a.draft.date),
+            };
+            if (result != 0) return result;
+            final date = b.draft.date.compareTo(a.draft.date);
+            return date != 0 ? date : b.id.compareTo(a.id);
+          });
+    return AllHistoryPage.fromJson({
+      ...sums(listed),
+      'count': listed.length,
+      'entries': listed
+          .skip(offset)
+          .take(limit)
+          .map(
+            (e) => {
+              'id': e.id,
+              'account_id': e.accountId,
+              'account_name': names[e.accountId],
+              'version': e.version,
+              ...e.draft.toJson(),
+            },
+          )
+          .toList(),
+      'vehicles': active
+          .map(
+            (a) => {
+              'id': a.id,
+              'name': a.name,
+              ...sums(matching.where((e) => e.accountId == a.id).toList()),
+            },
+          )
+          .toList(),
+    });
+  }
+
+  @override
+  Future<LedgerTotals> overview(OverviewFilter filter) async {
+    final active = accounts
+        .where((a) => !a.isArchived)
+        .map((a) => a.id)
+        .toSet();
+    var received = BigInt.zero, spent = BigInt.zero;
+    for (final e in entries) {
+      if (!active.contains(e.accountId) ||
+          deletedIds.contains(e.id) ||
+          (filter.accountIds != null &&
+              !filter.accountIds!.contains(e.accountId)) ||
+          (filter.startDate != null &&
+              (e.draft.date.compareTo(filter.startDate!) < 0 ||
+                  e.draft.date.compareTo(filter.endDate!) >= 0))) {
+        continue;
+      }
+      if (e.draft.type == EntryType.received) {
+        received += BigInt.from(e.draft.amount.paise);
+      } else {
+        spent += BigInt.from(e.draft.amount.paise);
+      }
+    }
+    return LedgerTotals.fromJson({
+      'received_paise': '$received',
+      'spent_paise': '$spent',
+      'balance_paise': '${received - spent}',
+    });
+  }
+
+  @override
+  Future<void> reorderAccounts(List<LedgerAccount> ordered) async {
+    final active = accounts.where((a) => !a.isArchived).toList();
+    if (ordered.length != active.length ||
+        ordered.map((a) => a.id).toSet().length != active.length ||
+        ordered.any(
+          (a) => !active.any((b) => b.id == a.id && b.version == a.version),
+        )) {
+      throw const LedgerFailure(
+        'conflict',
+        'Accounts changed. Refresh and reorder again.',
+      );
+    }
+    final archived = accounts.where((a) => a.isArchived).toList();
+    accounts
+      ..clear()
+      ..addAll(
+        ordered.map(
+          (a) => LedgerAccount(
+            id: a.id,
+            name: a.name,
+            icon: a.icon,
+            isArchived: false,
+            version: a.version + 1,
+          ),
+        ),
+      )
+      ..addAll(archived);
+  }
+
+  @override
   Future<List<LedgerAccount>> listAccounts({
     bool includeArchived = false,
   }) async => accounts.where((a) => includeArchived || !a.isArchived).toList();

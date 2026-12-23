@@ -218,3 +218,68 @@ final class HistoryPage {
   final BigInt spentPaise;
   final BigInt balancePaise;
 }
+
+final class OverviewFilter {
+  OverviewFilter({String? startDate, String? endDate, List<String>? accountIds})
+    : startDate = startDate == null ? null : checkedDate(startDate),
+      endDate = endDate == null ? null : checkedDate(endDate),
+      accountIds = accountIds == null ? null : List.unmodifiable(accountIds) {
+    if ((startDate == null) != (endDate == null) ||
+        (startDate != null && startDate.compareTo(endDate!) >= 0)) {
+      throw ArgumentError('Choose a valid date range.');
+    }
+  }
+  final String? startDate, endDate;
+  // null means all active accounts; an empty list means none.
+  final List<String>? accountIds;
+  Map<String, dynamic> toParams() => {
+    'p_start_date': startDate,
+    'p_end_date': endDate,
+    'p_account_ids': accountIds,
+  };
+}
+
+final class LedgerTotals {
+  LedgerTotals.fromJson(Map<String, dynamic> json)
+    : receivedPaise = BigInt.parse(json['received_paise'] as String),
+      spentPaise = BigInt.parse(json['spent_paise'] as String),
+      balancePaise = BigInt.parse(json['balance_paise'] as String);
+  final BigInt receivedPaise, spentPaise, balancePaise;
+}
+
+enum EntrySort {
+  newest('Newest first'),
+  oldest('Oldest first'),
+  highest('Highest amount'),
+  lowest('Lowest amount'),
+  vehicle('Vehicle A–Z');
+
+  const EntrySort(this.label);
+  final String label;
+}
+
+final class VehicleTotal {
+  VehicleTotal.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      totals = LedgerTotals.fromJson(json);
+  final String id, name;
+  final LedgerTotals totals;
+}
+
+final class AllHistoryPage {
+  AllHistoryPage.fromJson(Map<String, dynamic> json)
+    : history = HistoryPage.fromJson(json),
+      vehicles = (json['vehicles'] as List)
+          .map(
+            (v) => VehicleTotal.fromJson(Map<String, dynamic>.from(v as Map)),
+          )
+          .toList(),
+      accountNames = {
+        for (final e in json['entries'] as List)
+          e['account_id'] as String: e['account_name'] as String,
+      };
+  final HistoryPage history;
+  final List<VehicleTotal> vehicles;
+  final Map<String, String> accountNames;
+}

@@ -61,3 +61,6 @@ app.*.map.json
 /docs/previews/
 *.apk
 *.aab
+/android/build/
+
+/tmp/

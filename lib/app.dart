@@ -1,13 +1,24 @@
 import 'package:flutter/material.dart';
 
+import 'features/startup/startup_intro.dart';
+
 import 'features/ledger/domain/ledger_repository.dart';
+import 'features/bills/bill_repository.dart';
 import 'features/ledger/presentation/accounts_screen.dart';
 import 'features/ledger/presentation/design.dart';
 
 class DaybookApp extends StatelessWidget {
-  const DaybookApp({super.key, this.repository, this.startupError});
+  const DaybookApp({
+    super.key,
+    this.repository,
+    this.billRepository,
+    this.startupError,
+    this.showIntro = false,
+  });
   final LedgerRepository? repository;
+  final BillRepository? billRepository;
   final Object? startupError;
+  final bool showIntro;
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'Daybook',
@@ -18,12 +29,15 @@ class DaybookApp extends StatelessWidget {
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 430),
-          child: child!,
+          child: showIntro ? StartupIntro(child: child!) : child!,
         ),
       ),
     ),
     home: repository != null
-        ? AccountsScreen(repository: repository!)
+        ? AccountsScreen(
+            repository: repository!,
+            billRepository: billRepository,
+          )
         : Scaffold(
             body: SafeArea(
               child: Padding(

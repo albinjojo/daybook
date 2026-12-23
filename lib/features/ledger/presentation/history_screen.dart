@@ -1,49 +1,41 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../domain/ledger_models.dart';
 import '../domain/ledger_repository.dart';
 import 'design.dart';
+import 'vehicle_period.dart';
 import 'entry_sheets.dart';
+import 'ledger_entry_card.dart';
 
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({
     super.key,
     required this.repository,
     required this.account,
-    required this.month,
+    required this.selection,
     required this.type,
-    required this.onMonthChanged,
+    required this.onPeriodChanged,
   });
   final LedgerRepository repository;
   final LedgerAccount account;
-  final DateTime month;
+  final VehiclePeriod selection;
   final EntryType? type;
-  final ValueChanged<DateTime> onMonthChanged;
+  final ValueChanged<VehiclePeriod> onPeriodChanged;
   @override
   State<HistoryScreen> createState() => _HistoryScreenState();
 }
 
 class _HistoryScreenState extends State<HistoryScreen> {
-  late DateTime month = widget.month;
+  late VehiclePeriod selection = widget.selection;
   final search = TextEditingController();
   Timer? debounce;
   int request = 0;
   HistoryPage? page;
   List<LedgerEntry> entries = [];
   Object? error;
-  bool loading = false, exporting = false;
-  HistoryFilter get filter => HistoryFilter.month(
-    accountId: widget.account.id,
-    year: month.year,
-    month: month.month,
-    type: widget.type,
-    search: search.text,
-  );
+  bool loading = false;
   BigInt get total => widget.type == EntryType.received
       ? page!.receivedPaise
       : widget.type == EntryType.spent
@@ -73,8 +65,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
       }
     });
     try {
-      final result = await widget.repository.history(
-        filter,
+      final result = await selection.load(
+        widget.repository,
+        widget.account.id,
+        type: widget.type,
+        search: search.text,
         offset: more ? entries.length : 0,
       );
       if (mounted && token == request) {
@@ -109,8 +104,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
         entry: entry,
       );
       if (result != null && mounted) {
-        month = DateTime.parse(result.draft.date);
-        widget.onMonthChanged(month);
+        selection = selection.afterSave(result.draft.date);
+        widget.onPeriodChanged(selection);
         load();
       }
     }
@@ -177,48 +172,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
     }
   }
 
-  Future<void> export(BuildContext buttonContext) async {
-    if (exporting || loading || page == null) return;
-    final snapshot = filter;
-    final box = buttonContext.findRenderObject() as RenderBox;
-    final origin = box.localToGlobal(Offset.zero) & box.size;
-    setState(() => exporting = true);
-    try {
-      final all = <LedgerEntry>[];
-      for (var offset = 0; ;) {
-        final batch = await widget.repository.history(
-          snapshot,
-          limit: 100,
-          offset: offset,
-        );
-        all.addAll(batch.entries);
-        offset += batch.entries.length;
-        if (offset >= batch.count || batch.entries.isEmpty) break;
-      }
-      final csv = buildCsv(widget.account.name, all);
-      await SharePlus.instance.share(
-        ShareParams(
-          files: [
-            XFile.fromData(
-              Uint8List.fromList(utf8.encode(csv)),
-              mimeType: 'text/csv',
-            ),
-          ],
-          fileNameOverrides: ['daybook-${snapshot.startDate}.csv'],
-          sharePositionOrigin: origin,
-        ),
-      );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not export. ${failureMessage(e)}')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => exporting = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final spent = widget.type == EntryType.spent;
@@ -230,12 +183,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.symmetric(horizontal: 24),
           children: [
-            MonthFilter(
-              value: month,
+            VehiclePeriodFilter(
+              value: selection,
               onChanged: (m) {
                 debounce?.cancel();
-                month = m;
-                widget.onMonthChanged(m);
+                selection = m;
+                widget.onPeriodChanged(m);
                 load();
               },
             ),
@@ -267,7 +220,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                       ),
                       const Spacer(),
                       Text(
-                        period(month),
+                        selection.label,
                         style: const TextStyle(color: muted, fontSize: 11),
                       ),
                     ],
@@ -298,17 +251,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     '${page!.count}',
                     style: const TextStyle(color: muted, fontSize: 11),
                   ),
-                Builder(
-                  builder: (buttonContext) => TextButton(
-                    onPressed: page == null || loading || exporting
-                        ? null
-                        : () => export(buttonContext),
-                    child: Text(
-                      exporting ? 'Exporting…' : 'Export CSV',
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                  ),
-                ),
               ],
             ),
             const SizedBox(height: 8),
@@ -345,7 +287,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
               Problem(error!, retry: () => load())
             else ...[
               ...entries.map(
-                (e) => _EntryRow(entry: e, onTap: () => inspect(e)),
+                (e) => LedgerEntryCard(entry: e, onTap: () => inspect(e)),
               ),
               if (loading)
                 const Padding(
@@ -356,7 +298,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 40),
                   child: Text(
-                    'No entries here yet.\nTry another month or a different search.',
+                    'No entries here yet.\nTry another period or a different search.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: muted, height: 1.8),
                   ),
@@ -386,123 +328,4 @@ class _HistoryScreenState extends State<HistoryScreen> {
       ),
     );
   }
-}
-
-class _EntryRow extends StatelessWidget {
-  const _EntryRow({required this.entry, required this.onTap});
-  final LedgerEntry entry;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) {
-    final draft = entry.draft;
-    final received = draft.type == EntryType.received;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Material(
-        color: Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: const BorderSide(color: Color(0xffd7ddd4)),
-        ),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 38,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: received ? receivedBg : spentBg,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(
-                    received ? Icons.south_west : Icons.north_east,
-                    size: 20,
-                    color: received ? green : red,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        draft.name,
-                        style: const TextStyle(
-                          color: ink,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          height: 1.35,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        displayDate(draft.date),
-                        style: const TextStyle(
-                          color: Color(0xff59675f),
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      if (draft.details.isNotEmpty) ...[
-                        const SizedBox(height: 5),
-                        Text(
-                          '${draft.details.first.label}: ${draft.details.first.value}',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Color(0xff59675f),
-                            fontSize: 13,
-                            height: 1.4,
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 12),
-                      Text(
-                        '${received ? '+' : '−'} ${money(BigInt.from(draft.amount.paise))}',
-                        style: TextStyle(
-                          color: received ? green : red,
-                          fontSize: 19,
-                          fontWeight: FontWeight.w700,
-                          height: 1.3,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 6),
-                const Icon(Icons.chevron_right, size: 22, color: ink),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-String buildCsv(String account, List<LedgerEntry> entries) {
-  String cell(String text) {
-    final safe = RegExp(r'^\s*[=+@\-\t\r\n]').hasMatch(text) ? "'$text" : text;
-    return '"${safe.replaceAll('"', '""')}"';
-  }
-
-  final rows = <List<String>>[
-    ['Account', 'Type', 'Name', 'Amount (INR)', 'Date', 'Details'],
-    ...entries.map(
-      (e) => [
-        account,
-        e.draft.type.name,
-        e.draft.name,
-        e.draft.amount.rupees,
-        e.draft.date,
-        jsonEncode(e.draft.details.map((d) => d.toJson()).toList()),
-      ],
-    ),
-  ];
-  return '\uFEFF${rows.map((r) => r.map(cell).join(',')).join('\r\n')}';
 }
